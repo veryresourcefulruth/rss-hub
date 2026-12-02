@@ -187,6 +187,9 @@ textarea{font-family:var(--f-body)!important;font-size:.95rem!important}
 .inv{background:#fff;color:#111;border:1px solid var(--line);border-radius:8px;padding:28px}
 .inv table th{color:#555} .inv td,.inv th{border-color:#ddd}
 .inv .tot td{font-weight:700}
+.inv-draft{position:relative;overflow:hidden;border:2px dashed #C9A227}
+.draft-mark{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);font-size:6rem;font-weight:800;letter-spacing:.2em;color:rgba(201,162,39,.16);pointer-events:none;user-select:none}
+.inv tr.click{cursor:pointer} .inv tr.click:hover td{background:#FFF7DD}
 .doclist{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 .doclist a{font-size:.88rem}
 @media print{

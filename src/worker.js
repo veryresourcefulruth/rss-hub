@@ -441,8 +441,8 @@ async function getSettings(env) {
 }
 
 // ---------- shift helpers ----------
-const SHIFT_COLS = `s.*, c.name client_name, u.name worker_name, u.phone worker_phone`;
-const SHIFT_FROM = `FROM shifts s JOIN clients c ON c.id=s.client_id LEFT JOIN users u ON u.email=s.worker_email`;
+const SHIFT_COLS = `s.*, c.name client_name, u.name worker_name, u.phone worker_phone, iv.number invoice_number`;
+const SHIFT_FROM = `FROM shifts s JOIN clients c ON c.id=s.client_id LEFT JOIN users u ON u.email=s.worker_email LEFT JOIN invoices iv ON iv.id=s.invoice_id`;
 function shiftOut(s, role) {
   const mins = shiftMins(s.start, s.finish, s.break_min);
   const actMins = s.act_start ? shiftMins(s.act_start, s.act_finish, s.act_break) : null;
@@ -641,6 +641,44 @@ async function api(req, env, url) {
     }
     await audit(env, me.email, "shift_create", ids.join(","), { ...s, client: client.name, status });
     return json({ ids });
+  }
+
+  // ===== shifts: add one that was worked but never logged (e.g. before the Hub went live) =====
+  // Goes straight to booked with hours, so it flows into payroll and the branch's next invoice.
+  if (p === "/api/shifts/worked" && method === "POST") {
+    need(isAdmin);
+    const b = await body(), s = readShiftInput(b);
+    if (s.date > today) bad("That date is in the future. Use New shift for shifts that haven't happened yet.");
+    if (s.date < addDays(today, -400)) bad("That date is more than 13 months ago.");
+    const client = await env.DB.prepare("SELECT * FROM clients WHERE id=?").bind(Number(b.client_id)).first();
+    if (!client) bad("Pick a nursery.");
+    const email = String(b.worker_email || "").toLowerCase();
+    const w = await env.DB.prepare("SELECT * FROM users WHERE email=? AND role='staff'").bind(email).first();
+    if (!w) bad("Pick the member of staff who worked it.");
+    const as = b.act_start || s.start, af = b.act_finish || s.finish, ab = b.act_break === undefined || b.act_break === "" ? s.break_min : Number(b.act_break);
+    if (shiftMins(as, af, ab) == null) bad("Enter the hours actually worked, like 08:00 to 16:00, finish after start.");
+    if (!(ab >= 0 && ab <= 240)) bad("Break must be 0–240 minutes.");
+    const pay = b.pay_rate === undefined || b.pay_rate === "" ? w.pay_rate : penceFrom(b.pay_rate);
+    const charge = b.charge_rate === undefined || b.charge_rate === "" ? client.charge_rate : penceFrom(b.charge_rate);
+    if (!(pay > 0)) bad(`Enter ${w.name}'s hourly pay rate for this shift.`);
+    if (!(charge > 0)) bad(`Enter the hourly rate charged to ${client.name}.`);
+    const reason = clean(b.reason, 300); if (!reason) bad("Say why it's being added now (e.g. worked before the Hub went live), so there's a record.");
+    // An overlapping shift for the same person is almost always the same shift entered twice.
+    const { results: same } = await env.DB.prepare("SELECT id,start,finish FROM shifts WHERE worker_email=? AND status IN ('filled','pending') AND date=?").bind(email, s.date).all();
+    const dup = same.find(r => toMin(r.start) < toMin(s.finish) && toMin(r.finish) > toMin(s.start));
+    if (dup) bad(`${w.name} already has a shift that day (${dup.start}–${dup.finish}, shift #${dup.id}). Open that one and enter or correct its hours instead.`);
+    // Compliance at the time doesn't stop the hours being recorded (they were worked and must be paid), but it's shown and logged.
+    const why = await bookingBlockers(env, email, s);
+    if (why.length && !b.acknowledge) return json({ error: `${w.name} wasn't fully cleared for this shift: ${why.join("; ")}.`, blockers: why }, 409);
+    const approved = b.approved !== false, now = nowIso();
+    const note = `Added after the event by ${me.name} on ${fullDateUk(today)}: ${reason}${approved ? " (hours confirmed with the nursery)" : ""}`;
+    const r = await env.DB.prepare(`INSERT INTO shifts(client_id,date,start,finish,break_min,room,needs_l3,needs_pfa,notes,status,worker_email,charge_rate,pay_rate,requested_by,created_at,filled_at,assigned_at,override_by,
+      ts_status,act_start,act_finish,act_break,ts_submitted_at,ts_approved_by,ts_approved_at,ts_comment) VALUES (?,?,?,?,?,?,?,?,?,'filled',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(client.id, s.date, s.start, s.finish, s.break_min, s.room, s.needs_l3, s.needs_pfa, s.notes, email, charge, pay, me.email, now, now, now, why.length ? me.email : null,
+        approved ? "approved" : "submitted", as, af, ab, now, approved ? me.email : null, approved ? now : null, note).run();
+    const id = r.meta.last_row_id;
+    await audit(env, me.email, "shift_add_worked", id, { client: client.name, worker: email, date: s.date, booked: `${s.start}-${s.finish}`, worked: `${as}-${af}`, break_min: ab, pay_rate: pay, charge_rate: charge, approved, reason, not_cleared: why.length ? why : undefined });
+    return json({ id, approved });
   }
 
   // ===== shifts: single =====
@@ -1355,16 +1393,29 @@ async function api(req, env, url) {
     const { results } = await env.DB.prepare("SELECT i.*, c.name client_name FROM invoices i JOIN clients c ON c.id=i.client_id ORDER BY i.id DESC LIMIT 200").all();
     return json(results);
   }
+  // Everything an invoice for one nursery and date range would contain, without saving anything.
+  const draftInvoice = async (cid, from, to) => {
+    if (!validDate(from) || !validDate(to) || to < from) bad("Pick a valid date range.");
+    const client = await env.DB.prepare("SELECT * FROM clients WHERE id=?").bind(cid).first(); if (!client) bad("Pick a nursery.");
+    const { results } = await env.DB.prepare(`SELECT ${SHIFT_COLS} ${SHIFT_FROM} WHERE s.client_id=? AND s.status='filled' AND s.invoice_id IS NULL AND s.date BETWEEN ? AND ? ORDER BY s.date, s.start`).bind(cid, from, to).all();
+    const rows = results.filter(x => x.ts_status === "approved"), waiting = results.filter(x => x.ts_status !== "approved" && x.date <= today);
+    const st = await getSettings(env), vatRate = Number(st.vat_rate) || 0;
+    const net = rows.reduce((a, x) => a + money(shiftMins(x.act_start, x.act_finish, x.act_break) || 0, x.charge_rate), 0);
+    const vat = Math.round(net * vatRate / 100), n = Number(st.next_invoice) || 1;
+    return { client, rows, waiting, st, n, number: `${st.invoice_prefix}${String(n).padStart(4, "0")}`, net, vat, vatRate };
+  };
+  if (p === "/api/invoices/preview" && method === "GET") {
+    const d = await draftInvoice(Number(url.searchParams.get("client")), url.searchParams.get("from"), url.searchParams.get("to"));
+    return json({ draft: true, number: d.number, client_id: d.client.id, client_name: d.client.name, client_address: d.client.address, invoice_email: d.client.invoice_email,
+      period_from: url.searchParams.get("from"), period_to: url.searchParams.get("to"), issued_on: today, due_on: addDays(today, d.client.payment_days),
+      net: d.net, vat: d.vat, total: d.net + d.vat, vat_rate: d.vatRate, lines: d.rows.map(x => shiftOut(x, role)), waiting: d.waiting.map(x => shiftOut(x, role)), settings: d.st });
+  }
   if (p === "/api/invoices" && method === "POST") {
     const b = await body(), cid = Number(b.client_id);
-    if (!validDate(b.from) || !validDate(b.to) || b.to < b.from) bad("Pick a valid date range.");
-    const client = await env.DB.prepare("SELECT * FROM clients WHERE id=?").bind(cid).first(); if (!client) bad("Pick a nursery.");
-    const { results: rows } = await env.DB.prepare("SELECT * FROM shifts WHERE client_id=? AND status='filled' AND ts_status='approved' AND invoice_id IS NULL AND date BETWEEN ? AND ? ORDER BY date").bind(cid, b.from, b.to).all();
+    const { client, rows, net, vat, vatRate, n, number } = await draftInvoice(cid, b.from, b.to);
     if (!rows.length) bad("There are no approved, un-invoiced hours for that nursery in those dates.");
-    const st = await getSettings(env), vatRate = Number(st.vat_rate) || 0;
-    const net = rows.reduce((a, s) => a + money(shiftMins(s.act_start, s.act_finish, s.act_break) || 0, s.charge_rate), 0);
-    const vat = Math.round(net * vatRate / 100), n = Number(st.next_invoice) || 1;
-    const number = `${st.invoice_prefix}${String(n).padStart(4, "0")}`;
+    // If a preview was checked first, make sure nothing changed in between (hours corrected, shifts added).
+    if (b.expect_total != null && Number(b.expect_total) !== net + vat) bad("The hours have changed since you previewed this invoice. Preview it again before creating it.");
     const r = await env.DB.prepare("INSERT INTO invoices(number,client_id,period_from,period_to,net,vat,total,vat_rate,issued_on,due_on,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
       .bind(number, cid, b.from, b.to, net, vat, net + vat, vatRate, today, addDays(today, client.payment_days), me.email).run();
     const invId = r.meta.last_row_id;

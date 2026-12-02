@@ -102,7 +102,7 @@ function openDrawer(html, wire) {
   if (wire) wire($("#dbody"));
 }
 function escClose(e) { if (e.key === "Escape") closeDrawer(); }
-function closeDrawer() { $("#drawer-root").innerHTML = ""; document.removeEventListener("keydown", escClose); cache.payReturn = null; }
+function closeDrawer() { $("#drawer-root").innerHTML = ""; document.removeEventListener("keydown", escClose); cache.payReturn = null; cache.invReturn = null; }
 function setDrawer(html, wire) { $("#dbody").innerHTML = html; if (wire) wire($("#dbody")); }
 
 /* ---------- shared pieces ---------- */
@@ -687,12 +687,12 @@ const ADMIN = {
       <select id="f_client" aria-label="Nursery"><option value="">All nurseries</option>${clients.map(c => `<option value="${c.id}" ${f.client == c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
       <label class="note" for="f_from">From <input type="date" id="f_from" value="${from}"></label><label class="note" for="f_to">To <input type="date" id="f_to" value="${to}"></label>
       ${f.from || f.to ? `<button class="link-btn" id="f_reset">Reset dates</button>` : ""}</div>
-      <button class="btn" id="newShift" ${clients.length ? "" : "disabled title='Add a nursery first'"}>New shift</button></div>
+      <div class="row" style="margin:0"><button class="btn ghost" id="addWorked" ${clients.length ? "" : "disabled"}>Add a worked shift</button><button class="btn" id="newShift" ${clients.length ? "" : "disabled title='Add a nursery first'"}>New shift</button></div></div>
     ${clients.length ? "" : `<div class="callout">Add your nurseries first, in the Nurseries tab.</div>`}
     ${summary}
     <div class="cards">${rows.length ? rows.map(s => `<button class="card ${s.status === "requested" ? "attn" : s.status === "filled" ? "ok" : ""}" data-shift="${s.id}" style="text-align:left;cursor:pointer;font:inherit;color:inherit">
       <div class="section-h" style="margin:0;width:100%"><h4>${esc(s.client_name)}</h4>${shiftWhen(s)}</div>
-      <div class="meta">${pill(STATUS[s.status])}${clockPill(s)}${TS[s.ts_status] ? pill(TS[s.ts_status]) : ""}${s.invoice_id ? pill(["Invoiced", ""]) : ""}<span>${s.actMins != null ? `Worked ${s.act_start}–${s.act_finish} = ${hrs(s.actMins)}` : shiftReqs(s)}</span>${s.worker_name ? `<b style="color:var(--ink)">${esc(s.worker_name)}</b>` : ""}</div></button>`).join("") : `<p class="empty">No shifts to show.</p>`}</div>`;
+      <div class="meta">${pill(STATUS[s.status])}${clockPill(s)}${TS[s.ts_status] ? pill(TS[s.ts_status]) : ""}${s.invoice_id ? pill([s.invoice_number ? "Invoiced " + s.invoice_number : "Invoiced", ""]) : ""}${addedLate(s) ? pill(["Added after the event", "info"]) : ""}<span>${s.actMins != null ? `Worked ${s.act_start}–${s.act_finish} = ${hrs(s.actMins)}` : shiftReqs(s)}</span>${s.worker_name ? `<b style="color:var(--ink)">${esc(s.worker_name)}</b>` : ""}</div></button>`).join("") : `<p class="empty">No shifts to show.</p>`}</div>`;
     $("#f_show").onchange = e => { cache.shiftFilter = { ...f, show: e.target.value, from: "", to: "" }; render(); };
     $("#f_client").onchange = e => { cache.shiftFilter = { ...f, client: e.target.value }; render(); };
     $("#f_from").onchange = e => { cache.shiftFilter = { ...f, from: e.target.value, to: f.to || to }; render(); };
@@ -706,6 +706,7 @@ const ADMIN = {
         if (ok) { toast(res.ids.length > 1 ? `${res.ids.length} shifts created` : "Shift created"); render(); shiftDrawer(res.ids[0]); }
       };
     });
+    $("#addWorked").onclick = () => workedShiftDrawer(clients, f.client);
     $$("[data-shift]").forEach(b => b.onclick = () => shiftDrawer(b.dataset.shift));
   },
 
@@ -754,21 +755,21 @@ const ADMIN = {
     const why = s => s.ts_status === "submitted" ? "waiting for the nursery to approve" : s.ts_status === "queried" ? "queried by the nursery" : "no hours entered yet";
     const shiftLine = s => `<tr><td class="n">${fullDate(s.date)}</td><td>${esc(s.worker_name || "")}</td><td class="n">${s.act_start ? `${s.act_start}–${s.act_finish}` : `${s.start}–${s.finish} (booked)`}</td><td class="n">${s.actMins != null ? hrs(s.actMins) : "–"}</td>`;
     const readyHtml = `<div class="panel"><h2 style="margin-top:0">Hours worked, by branch</h2>
-      <p class="note">Every past shift that hasn't been invoiced yet. Approved hours can be invoiced straight away. The rest need the nursery to approve them first.</p>
+      <p class="note">Every past shift that hasn't been invoiced yet. Approved hours can be invoiced straight away. The rest need the nursery to approve them first. Approved hours can still be corrected until they go on an invoice. Creating the invoice locks them. Missing a shift that was worked but never logged? <button class="link-btn" id="bl_worked">Add a worked shift</button></p>
       ${byClient.length ? byClient.map(x => `<div class="bill-branch"><div class="section-h" style="margin:0"><div><h3 style="margin:0">${esc(x.c.name)}</h3>
         <div class="note">${x.ready.length ? `<b>${x.ready.length} shift${x.ready.length === 1 ? "" : "s"} ready to invoice</b> · ${hrs(x.mins)} · ${gbp(x.net)} + VAT if registered · ${fullDate(x.ready[0].date)} to ${fullDate(x.ready[x.ready.length - 1].date)}` : "Nothing ready to invoice yet"}${x.waiting.length ? ` · <span style="color:var(--bad)">${x.waiting.length} not approved yet</span>` : ""}</div></div>
-        ${x.ready.length ? `<button class="btn sm" data-billnow="${x.c.id}" data-from="${x.ready[0].date}" data-to="${x.ready[x.ready.length - 1].date}">Invoice ${x.ready.length} shift${x.ready.length === 1 ? "" : "s"}</button>` : ""}</div>
+        ${x.ready.length ? `<button class="btn sm" data-billnow="${x.c.id}" data-from="${x.ready[0].date}" data-to="${x.ready[x.ready.length - 1].date}">Preview invoice (${x.ready.length} shift${x.ready.length === 1 ? "" : "s"})</button>` : ""}</div>
         <details><summary class="note">Show the shifts</summary><div class="tbl"><table><thead><tr><th>Date</th><th>Worker</th><th>Times</th><th>Hours</th><th>Status</th></tr></thead><tbody>
         ${x.ready.map(s => shiftLine(s) + `<td>${pill(["Approved", "ok"])}</td></tr>`).join("")}${x.waiting.map(s => shiftLine(s) + `<td>${pill([why(s), s.ts_status === "queried" ? "bad" : "warn"])}</td></tr>`).join("")}</tbody></table></div></details></div>`).join("")
       : `<p class="empty">No un-invoiced hours. Everything worked so far has been invoiced.</p>`}</div>`;
     $("#app").innerHTML = `${readyHtml}<div id="tsHost" style="margin-top:28px"></div>
     <div class="grid2" style="margin-top:28px">
       <div class="panel"><h3 style="margin-top:0">Create an invoice</h3>
-        <p class="note">Bills every approved, not-yet-invoiced shift for the nursery in the dates you pick, at the rate locked in when the shift was booked.</p>
+        <p class="note">Bills every approved, not-yet-invoiced shift for the nursery in the dates you pick, at the rate locked in when the shift was booked. Preview shows the full invoice first. Nothing is saved or locked until you create it.</p>
         <div class="form-grid"><label class="fld" for="iv_c">Nursery<select id="iv_c">${clients.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></label>
         <label class="fld" for="iv_f">From<input type="date" id="iv_f" value="${first}"></label><label class="fld" for="iv_t">To<input type="date" id="iv_t" value="${me.today}"></label></div>
-        <div id="iv_prev" class="note"></div><p class="err" id="iv_err"></p>
-        <div class="row"><button class="btn ghost" id="iv_check">Preview</button><button class="btn" id="iv_go">Create invoice</button></div></div>
+        <p class="err" id="iv_err"></p>
+        <div class="row"><button class="btn" id="iv_check">Preview invoice</button></div></div>
       <div class="panel"><h3 style="margin-top:0">Payroll</h3>
         <p class="note">Check each worker's pay for approved hours, fix anything wrong, then download the spreadsheet for payroll.</p>
         <div class="form-grid"><label class="fld" for="pe_f">From<input type="date" id="pe_f" value="${cache.payFrom || payStart()}"></label><label class="fld" for="pe_t">To<input type="date" id="pe_t" value="${cache.payTo || payEnd()}"></label></div>
@@ -781,27 +782,12 @@ const ADMIN = {
       <td>${i.void ? pill(["Void", ""]) : `<button class="link-btn" data-inv="${i.id}">Open</button>`}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">No invoices yet.</td></tr>`}</tbody></table></div>`;
     await signOffList(`/api/shifts?from=${shiftBack(120)}&to=${me.today}`);
     const range = () => ({ c: +$("#iv_c").value, f: $("#iv_f").value, t: $("#iv_t").value });
-    $("#iv_check").onclick = async () => {
-      const { c, f, t } = range();
-      try {
-        const rows = (await api(`/api/billing?from=${f}&to=${t}`)).filter(s => s.client_id === c);
-        const ready = rows.filter(s => s.ts_status === "approved" && !s.invoice_id), waiting = rows.filter(s => s.ts_status !== "approved");
-        const net = ready.reduce((a, s) => a + Math.round(s.actMins / 60 * s.charge_rate), 0);
-        $("#iv_prev").innerHTML = `${ready.length} approved shift${ready.length === 1 ? "" : "s"} ready, net ${gbp(net)}.${waiting.length ? ` <b>${waiting.length} more in these dates don't have approved hours yet</b> and won't be included.` : ""}`;
-      } catch (e) { $("#iv_err").textContent = e.message; }
-    };
-    $("#iv_go").onclick = async () => {
-      const { c, f, t } = range(); let res;
-      if (await act($("#iv_go"), async () => { res = await api("/api/invoices", { method: "POST", body: { client_id: c, from: f, to: t } }); }, $("#iv_err"))) { toast(`Invoice ${res.number} created`); render(); invoiceDrawer(res.id); }
-    };
+    $("#iv_check").onclick = () => { const { c, f, t } = range(); if (!f || !t || t < f) { $("#iv_err").textContent = "Pick a valid date range."; return; } $("#iv_err").textContent = ""; invoicePreview(c, f, t); };
+    $("#bl_worked").onclick = () => workedShiftDrawer(clients);
     $("#pe_prev").onclick = () => { cache.payFrom = $("#pe_f").value; cache.payTo = $("#pe_t").value; payrollPreview(cache.payFrom, cache.payTo); };
     $("#pe_go").onclick = () => download(`/api/pay.csv?from=${$("#pe_f").value}&to=${$("#pe_t").value}`, `rss-pay-${$("#pe_f").value}-to-${$("#pe_t").value}.csv`);
     $$("[data-inv]").forEach(b => b.onclick = () => invoiceDrawer(b.dataset.inv));
-    $$("[data-billnow]").forEach(b => b.onclick = async () => {
-      if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Click again to create the invoice"; return; }
-      let res;
-      if (await act(b, async () => { res = await api("/api/invoices", { method: "POST", body: { client_id: +b.dataset.billnow, from: b.dataset.from, to: b.dataset.to } }); })) { toast(`Invoice ${res.number} created`); render(); invoiceDrawer(res.id); }
-    });
+    $$("[data-billnow]").forEach(b => b.onclick = () => invoicePreview(+b.dataset.billnow, b.dataset.from, b.dataset.to));
   },
 
   async settings() {
@@ -882,7 +868,7 @@ async function shiftDrawer(id) {
   ${s.status === "filled" ? `<div class="panel" style="padding:16px"><b>${esc(s.worker_name)}</b> <span class="note">${esc(s.worker_email)}${s.worker_phone ? " · " + esc(s.worker_phone) : ""}</span>
      <div class="meta">Pay ${gbp(s.pay_rate)}/h · Charge ${gbp(s.charge_rate)}/h</div>
      ${s.ts_status !== "none" ? `<div>Hours: ${s.act_start}–${s.act_finish}, ${s.act_break} min break = <b>${hrs(s.actMins)}</b>${s.ts_comment ? ` · <span class="note">${esc(s.ts_comment)}</span>` : ""}</div>` : ""}
-     ${s.invoice_id ? `<div class="note">On an invoice.</div>` : ""}
+     ${s.invoice_id ? `<div class="callout" style="margin:8px 0"><b>Hours locked.</b> This shift is on invoice ${esc(s.invoice_number || "")}, so its hours and rates can't be changed. To change them, void that invoice on the Billing page, correct the hours, then create the invoice again.</div>` : s.ts_status === "approved" ? `<div class="note">Hours can still be corrected until this shift goes on an invoice.</div>` : ""}
      <div class="row" style="margin-top:8px">${s.ts_status === "none" && s.date <= me.today ? `<button class="btn sm" id="sd_ts">Enter hours for them</button>` : ""}
      ${s.ts_status === "submitted" || s.ts_status === "queried" ? `<button class="btn sm" id="sd_appr">Approve hours on the nursery's behalf</button>` : ""}
      ${s.ts_status === "none" ? `<button class="btn ghost sm" id="sd_un">Unassign</button>` : ""}
@@ -891,7 +877,7 @@ async function shiftDrawer(id) {
        <label class="fld" for="fx_b">Unpaid break (min)<input type="number" id="fx_b" min="0" max="240" value="${s.act_break ?? 0}"></label><label class="fld" for="fx_p">Pay rate (£/h)<input type="text" id="fx_p" inputmode="decimal" value="${s.pay_rate != null ? (s.pay_rate / 100).toFixed(2) : ""}"></label></div>
        <label class="fld" for="fx_r">Reason for the correction (kept on record)<input type="text" id="fx_r" style="max-width:none" placeholder="e.g. Manager confirmed she left at 16:30"></label>
        <p class="err" id="fx_e"></p><div class="row"><button class="btn sm" id="fx_go">Save correction</button></div></div></div>` : ""}
-  ${cache.payReturn ? `<p><button class="link-btn" id="sd_back">← Back to payroll preview</button></p>` : ""}
+  ${cache.payReturn ? `<p><button class="link-btn" id="sd_back">← Back to payroll preview</button></p>` : ""}${cache.invReturn ? `<p><button class="link-btn" id="sd_ivback">← Back to invoice preview</button></p>` : ""}
   ${unfilled ? `<h3>Ready to work this shift (${ready.length})</h3>
     ${ready.length ? `<div class="cards">${ready.map(c => `<div class="check-row"><label class="opt" style="margin:0;border:0;padding:0" for="cand_${c.email}"><input type="checkbox" class="cand" id="cand_${c.email}" value="${esc(c.email)}"><span><b>${esc(c.name)}</b>${c.phone ? ` <span class="note">${esc(c.phone)}</span>` : ""} ${pill(FIT[c.avail?.fit || "unknown"])}${c.avail && c.avail.fit !== "unknown" ? ` <span class="note">${esc(c.avail.label)}</span>` : ""}</span></label>
       <button class="btn sm" data-assign="${esc(c.email)}">Ask to work</button></div>`).join("")}</div>
@@ -923,6 +909,7 @@ async function shiftDrawer(id) {
       if (await act(g("fx_go"), () => api(`/api/shifts/${id}/correct`, { method: "POST", body: { start: g("fx_s").value, finish: g("fx_f").value, break_min: g("fx_b").value, pay_rate: g("fx_p").value, reason: g("fx_r").value } }), g("fx_e"))) { toast("Corrected"); reopen(); }
     };
     if (g("sd_back")) g("sd_back").onclick = () => { const [f, t] = cache.payReturn; cache.payReturn = null; payrollPreview(f, t); };
+    if (g("sd_ivback")) g("sd_ivback").onclick = () => { const [c, f, t] = cache.invReturn; cache.invReturn = null; invoicePreview(c, f, t); };
     if (g("sd_save")) g("sd_save").onclick = async () => {
       const b = readShiftForm(root);
       const run = async override => api("/api/shifts/" + id, { method: "PUT", body: { ...b, override } });
@@ -1058,27 +1045,116 @@ function clientDrawer(c) {
   });
 }
 
-async function invoiceDrawer(id) {
-  openDrawer(`<p class="loading">Loading…</p>`);
-  const inv = await api("/api/invoices/" + id), s = inv.settings;
-  setDrawer(`<div class="row no-print" style="margin:0 0 14px"><button class="btn" id="iv_print">Print or save as PDF</button>${inv.void ? "" : `<button class="link-btn danger" id="iv_void">Void invoice</button>`}<span class="err" id="iv_e"></span></div>
-  <div class="inv">
+// The invoice page, used both for a saved invoice and for a draft preview (nothing saved until "Create").
+function invoiceHtml(inv) {
+  const s = inv.settings, draft = inv.draft;
+  return `<div class="inv${draft ? " inv-draft" : ""}">
+    ${draft ? `<div class="draft-mark" aria-hidden="true">DRAFT</div>` : ""}
     <div class="section-h" style="align-items:flex-start"><div><h2 style="margin:0">${esc(s.company_name)}</h2><div class="note" style="white-space:pre-line">${esc(s.company_legal)}\n${esc(s.company_address)}\n${esc(s.company_email)} · ${esc(s.company_phone)}${s.vat_number ? "\nVAT " + esc(s.vat_number) : ""}</div></div>
-      <div style="text-align:right"><h3 style="margin:0">Invoice ${esc(inv.number)}</h3><div class="note">Issued ${fullDate(inv.issued_on)}<br>Due ${fullDate(inv.due_on)}<br>Period ${fullDate(inv.period_from)} – ${fullDate(inv.period_to)}</div></div></div>
-    <p><b>Bill to</b><br><span style="white-space:pre-line">${esc(inv.client_name)}${inv.client_address ? "\n" + esc(inv.client_address) : ""}</span></p>
+      <div style="text-align:right"><h3 style="margin:0">Invoice ${esc(inv.number)}${draft ? " (draft)" : ""}</h3><div class="note">Issued ${fullDate(inv.issued_on)}<br>Due ${fullDate(inv.due_on)}<br>Period ${fullDate(inv.period_from)} – ${fullDate(inv.period_to)}</div></div></div>
+    <p><b>Bill to</b><br><span style="white-space:pre-line">${esc(inv.client_name)}${inv.client_address ? "\n" + esc(inv.client_address) : ""}</span>${draft && inv.invoice_email ? `<br><span class="note no-print">Invoice email: ${esc(inv.invoice_email)}</span>` : ""}</p>
     <div class="tbl"><table><thead><tr><th>Date</th><th>Worker</th><th>Times</th><th>Hours</th><th>Rate</th><th>Amount</th></tr></thead><tbody>
-    ${inv.lines.map(l => `<tr><td class="n">${dayName(l.date)}</td><td>${esc(l.worker_name)}${l.room ? `<div class="note">${esc(l.room)}</div>` : ""}</td><td class="n">${l.act_start}–${l.act_finish} (${l.act_break}m break)</td><td class="n">${(l.actMins / 60).toFixed(2)}</td><td class="n">${gbp(l.charge_rate)}</td><td class="n">${gbp(Math.round(l.actMins / 60 * l.charge_rate))}</td></tr>`).join("")}
+    ${inv.lines.map(l => `<tr${draft ? ` class="click" data-ivshift="${l.id}" title="Open this shift to check or correct the hours"` : ""}><td class="n">${dayName(l.date)}</td><td>${esc(l.worker_name)}${l.room ? `<div class="note">${esc(l.room)}</div>` : ""}</td><td class="n">${l.act_start}–${l.act_finish}<div class="note">${l.act_break} min break</div></td><td class="n">${(l.actMins / 60).toFixed(2)}</td><td class="n">${gbp(l.charge_rate)}</td><td class="n">${gbp(Math.round(l.actMins / 60 * l.charge_rate))}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">No approved hours to bill in these dates.</td></tr>`}
     <tr><td colspan="5" style="text-align:right">Net</td><td class="n">${gbp(inv.net)}</td></tr>
     ${inv.vat_rate ? `<tr><td colspan="5" style="text-align:right">VAT ${inv.vat_rate}%</td><td class="n">${gbp(inv.vat)}</td></tr>` : ""}
     <tr class="tot"><td colspan="5" style="text-align:right">Total due</td><td class="n">${gbp(inv.total)}</td></tr></tbody></table></div>
     ${s.bank_details ? `<p><b>Payment details</b><br><span style="white-space:pre-line">${esc(s.bank_details)}</span></p>` : ""}
     <p class="note">All hours were approved by the nursery. Please quote ${esc(inv.number)} with your payment.</p>
-  </div>`, root => {
+  </div>`;
+}
+async function invoiceDrawer(id) {
+  openDrawer(`<p class="loading">Loading…</p>`);
+  const inv = await api("/api/invoices/" + id);
+  setDrawer(`<div class="row no-print" style="margin:0 0 14px"><button class="btn" id="iv_print">Print or save as PDF</button>${inv.void ? "" : `<button class="link-btn danger" id="iv_void">Void invoice</button>`}<span class="err" id="iv_e"></span></div>
+  ${invoiceHtml(inv)}`, root => {
     root.querySelector("#iv_print").onclick = () => window.print();
     const v = root.querySelector("#iv_void"); if (v) v.onclick = async () => {
       if (!v.dataset.armed) { v.dataset.armed = 1; v.textContent = "Void it? The shifts can then be invoiced again. Click again"; return; }
       if (await act(v, () => api(`/api/invoices/${id}/void`, { method: "POST", body: {} }), root.querySelector("#iv_e"))) { toast("Invoice voided"); closeDrawer(); render(); }
     };
+  });
+}
+// Full draft of the invoice before it's created. Creating it is what locks the hours.
+async function invoicePreview(clientId, from, to) {
+  if (!$("#dbody")) openDrawer(`<p class="loading">Loading…</p>`); else setDrawer(`<p class="loading">Loading…</p>`);
+  let inv;
+  try { inv = await api(`/api/invoices/preview?client=${clientId}&from=${from}&to=${to}`); }
+  catch (e) { return setDrawer(`<p class="err">${esc(e.message)}</p>`); }
+  const waitWhy = s => s.ts_status === "submitted" ? "waiting for the nursery to approve" : s.ts_status === "queried" ? "queried by the nursery" : "no hours entered yet";
+  setDrawer(`<div class="callout no-print" style="margin-top:0"><b>Preview only. Nothing has been created yet.</b> Check every line. Click a line to open the shift and correct its hours or rates. Once you create the invoice, these hours are locked.</div>
+  ${inv.waiting.length ? `<div class="callout outstanding no-print"><b>${inv.waiting.length} shift${inv.waiting.length === 1 ? "" : "s"} in these dates won't be on this invoice</b> because the hours aren't approved yet:
+    <ul class="blk" style="color:inherit">${inv.waiting.map(w => `<li><button class="link-btn" data-ivshift="${w.id}">${dayName(w.date)}, ${esc(w.worker_name || "")}</button>: ${waitWhy(w)}</li>`).join("")}</ul></div>` : ""}
+  <div class="row no-print" style="margin:0 0 14px">${inv.lines.length ? `<button class="btn" id="ip_go">Create invoice ${esc(inv.number)} for ${gbp(inv.total)}</button>` : ""}<button class="btn ghost" id="ip_print">Print draft</button><span class="err" id="ip_e"></span></div>
+  ${invoiceHtml(inv)}`, root => {
+    root.querySelector("#ip_print").onclick = () => window.print();
+    root.querySelectorAll("[data-ivshift]").forEach(r => r.onclick = () => { cache.invReturn = [clientId, from, to]; shiftDrawer(r.dataset.ivshift); });
+    const go = root.querySelector("#ip_go"); if (go) go.onclick = async () => {
+      if (!go.dataset.armed) { go.dataset.armed = 1; go.textContent = `Create it and lock these hours? Click again`; return; }
+      let res;
+      if (await act(go, async () => { res = await api("/api/invoices", { method: "POST", body: { client_id: clientId, from, to, expect_total: inv.total } }); }, root.querySelector("#ip_e"))) {
+        toast(`Invoice ${res.number} created`); cache.invReturn = null; render(); invoiceDrawer(res.id);
+      }
+    };
+  });
+}
+
+// A shift that was worked but never logged in the Hub (e.g. before it went live): goes straight into payroll and invoicing.
+const addedLate = s => s.created_at && s.created_at.slice(0, 10) > s.date && /^Added after the event/.test(s.ts_comment || "");
+async function workedShiftDrawer(clients, clientId) {
+  openDrawer(`<p class="loading">Loading…</p>`);
+  const staff = (await api("/api/staff")).sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
+  const active = clients.filter(c => c.active), c0 = active.find(c => c.id == clientId) || active[0];
+  const yday = shiftBack(1);
+  setDrawer(`<p class="eyebrow">Add a worked shift</p><h2>Record a shift that's already been worked</h2>
+    <p class="note">For shifts that were assigned and worked but never logged in the Hub, such as those before 17 November. The shift is recorded as booked with its hours, so it goes into payroll for its date and onto the branch's next invoice.</p>
+    <div class="form-grid">
+      <label class="fld" for="wk_c">Nursery<select id="wk_c">${active.map(c => `<option value="${c.id}" ${c === c0 ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+      <label class="fld" for="wk_w">Worked by<select id="wk_w"><option value="">Pick a member of staff</option>${staff.map(u => `<option value="${esc(u.email)}">${esc(u.name)}${u.active ? "" : " (inactive)"}</option>`).join("")}</select></label>
+      <label class="fld" for="sf_d">Date<input type="date" id="sf_d" value="${yday}" max="${me.today}"></label>
+      <label class="fld" for="sf_r">Room<input type="text" id="sf_r" placeholder="e.g. Baby Room (0–2)"></label>
+    </div>
+    <h3>Booked times</h3>
+    <div class="form-grid"><label class="fld" for="sf_s">Start<input type="time" id="sf_s" value="08:00"></label><label class="fld" for="sf_f">Finish<input type="time" id="sf_f" value="18:00"></label>
+      <label class="fld" for="sf_b">Unpaid break (min)<input type="number" id="sf_b" min="0" max="240" value="30"></label></div>
+    <label class="opt" for="wk_same"><input type="checkbox" id="wk_same" checked><span>They worked exactly the booked times</span></label>
+    <div id="wk_actual" hidden><h3>Hours actually worked</h3><div class="form-grid"><label class="fld" for="wk_as">Start<input type="time" id="wk_as" value="08:00"></label><label class="fld" for="wk_af">Finish<input type="time" id="wk_af" value="18:00"></label>
+      <label class="fld" for="wk_ab">Unpaid break (min)<input type="number" id="wk_ab" min="0" max="240" value="30"></label></div></div>
+    <h3>Rates</h3>
+    <div class="form-grid"><label class="fld" for="wk_p">Pay rate (£/h)<input type="text" id="wk_p" inputmode="decimal"></label><label class="fld" for="wk_ch">Charge to nursery (£/h)<input type="text" id="wk_ch" inputmode="decimal"></label></div>
+    <p class="note">Filled in from their current rates. Change them if the rate was different when the shift was worked.</p>
+    <label class="fld" for="wk_r">Why it's being added now (kept on record)<input type="text" id="wk_r" style="max-width:none" value="Worked before the RSS Hub went live on 17 November"></label>
+    <label class="opt" for="wk_ok"><input type="checkbox" id="wk_ok" checked><span>These hours are confirmed with the nursery. Mark them approved (untick to send them to the nursery manager to approve)</span></label>
+    <div id="wk_blk"></div><p class="err" id="wk_e"></p>
+    <div class="row"><button class="btn" id="wk_go">Add shift</button><button class="btn ghost" id="wk_more" hidden>Add another</button></div>`, root => {
+    const g = id => root.querySelector("#" + id);
+    const rates = () => { const u = staff.find(x => x.email === g("wk_w").value), c = clients.find(x => x.id == g("wk_c").value);
+      g("wk_p").value = u?.pay_rate != null ? (u.pay_rate / 100).toFixed(2) : ""; g("wk_ch").value = c ? (c.charge_rate / 100).toFixed(2) : ""; };
+    g("wk_w").onchange = g("wk_c").onchange = rates; rates();
+    g("wk_same").onchange = () => { g("wk_actual").hidden = g("wk_same").checked; if (!g("wk_same").checked) { g("wk_as").value = g("sf_s").value; g("wk_af").value = g("sf_f").value; g("wk_ab").value = g("sf_b").value; } };
+    const send = async acknowledge => {
+      const same = g("wk_same").checked;
+      const b = { client_id: g("wk_c").value, worker_email: g("wk_w").value, date: g("sf_d").value, start: g("sf_s").value, finish: g("sf_f").value, break_min: g("sf_b").value, room: g("sf_r").value,
+        act_start: same ? g("sf_s").value : g("wk_as").value, act_finish: same ? g("sf_f").value : g("wk_af").value, act_break: same ? g("sf_b").value : g("wk_ab").value,
+        pay_rate: g("wk_p").value, charge_rate: g("wk_ch").value, reason: g("wk_r").value, approved: g("wk_ok").checked, acknowledge };
+      if (!b.worker_email) { g("wk_e").textContent = "Pick the member of staff who worked it."; return; }
+      g("wk_go").disabled = true; g("wk_e").textContent = "";
+      try {
+        const res = await api("/api/shifts/worked", { method: "POST", body: b });
+        g("wk_blk").innerHTML = ""; g("wk_go").hidden = true; g("wk_more").hidden = false;
+        g("wk_e").innerHTML = `<span style="color:var(--ok)">Added (shift #${res.id}). ${res.approved ? "It's in payroll and ready to invoice." : "Sent to the nursery manager to approve."}</span> <button class="link-btn" id="wk_open">Open it</button>`;
+        g("wk_open").onclick = () => shiftDrawer(res.id);
+        toast("Worked shift added"); if (view === "shifts" || view === "billing") render();
+      } catch (e) {
+        g("wk_go").disabled = false;
+        if (e.status === 409 && e.data?.blockers) {
+          g("wk_blk").innerHTML = `<div class="callout outstanding"><b>${esc(e.message)}</b><div class="note" style="color:inherit">The hours still need recording so they're paid. If you record them, this is logged.</div>
+            <div class="row" style="margin-top:8px"><button class="btn sm" id="wk_ack">Record it anyway</button></div></div>`;
+          g("wk_ack").onclick = () => send(true);
+        } else g("wk_e").textContent = e.message;
+      }
+    };
+    g("wk_go").onclick = () => send(false);
+    g("wk_more").onclick = () => { g("wk_go").hidden = false; g("wk_go").disabled = false; g("wk_more").hidden = true; g("wk_e").textContent = ""; g("sf_d").value = ""; g("sf_d").focus(); };
   });
 }
 

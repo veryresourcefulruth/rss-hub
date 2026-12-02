@@ -65,3 +65,19 @@ sent after that is marked late. Staff see a reminder on My shifts until they sen
 passed, up to four weeks ahead. The office sees who has and hasn't sent it on **Today** and the full week grid under the **Availability** tab, and when
 filling a shift each ready candidate shows whether they said they're available, with available staff listed first.
 Availability guides booking; it doesn't block it. Nursery managers can't see it.
+
+## Shifts worked but never logged
+
+Shifts → **Add a worked shift** (also linked from Billing) records a shift that was assigned and worked but never put in
+the Hub, e.g. before it went live on 17 November 2026. It is saved as booked with its hours (approved, or sent to the
+nursery manager to approve), at the worker's and nursery's current rates unless changed, with a reason kept on the shift and
+in the activity log. It then appears in payroll for its date and on the branch's next invoice. Overlapping shifts for the same
+person are refused (they're almost always duplicates). Missing or expired checks don't stop the hours being recorded, since
+they must be paid, but they're shown first and logged.
+
+## Invoice preview and the hours lock
+
+Approved hours can be corrected until the shift is on an invoice; creating the invoice locks them (void it to unlock).
+Billing → **Preview invoice** shows the complete draft invoice, lists shifts in the dates that won't be included because
+their hours aren't approved, and lets you open any line to correct it. Nothing is saved until **Create invoice**, which is
+refused if the hours changed after the preview.

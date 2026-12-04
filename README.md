@@ -65,3 +65,9 @@ sent after that is marked late. Staff see a reminder on My shifts until they sen
 passed, up to four weeks ahead. The office sees who has and hasn't sent it on **Today** and the full week grid under the **Availability** tab, and when
 filling a shift each ready candidate shows whether they said they're available, with available staff listed first.
 Availability guides booking; it doesn't block it. Nursery managers can't see it.
+
+### Removing staff
+Open a staff member's file and use **Remove from RSS** at the bottom. The Hub shows what will happen before you confirm:
+upcoming shifts are unassigned and go back to cover requests; anyone with past or worked shifts is archived (inactive,
+hidden, can't sign in or be booked) so payslips, invoices and audit stay intact; anyone with no shift history is deleted
+with their documents. To bring an archived person back, use Edit details and tick Active. Every removal is in the audit log.

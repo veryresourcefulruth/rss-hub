@@ -450,16 +450,14 @@ async function availabilityStaff() {
     <div class="cards">${a.days.map((d, i) => `<div class="check-row" style="align-items:center;flex-wrap:wrap;gap:8px"><div style="min-width:130px"><b>${dayName(d.date)}</b>${d.past ? `<div class="note">Day has passed</div>` : ""}</div>
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <select id="av_s${i}" aria-label="Availability for ${dayName(d.date)}" ${d.past ? "disabled" : ""}><option value="">Choose…</option>${opts.map(([k, l]) => `<option value="${k}" ${d.slot === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-        <span id="av_t${i}" ${d.slot === "times" ? "" : "hidden"}><input type="time" id="av_a${i}" aria-label="From" value="${esc(d.start || "08:00")}" ${d.past ? "disabled" : ""}> to <input type="time" id="av_b${i}" aria-label="Until" value="${esc(d.finish || "18:00")}" ${d.past ? "disabled" : ""}></span>
       </div></div>`).join("")}</div>
-    <p class="note">Mornings means roughly 07:00–13:00 and afternoons 12:00–19:00. Choose "Between set times" for anything else.</p>
+    <p class="note">Full day means you can work any time between 7:30am and 6pm, AM any time between 7:30am and 2pm, and PM any time between 1pm and 6pm.</p>
     <p class="err" id="av_err"></p><div class="row"><button class="btn" id="av_go" ${a.days.every(d => d.past) ? "disabled" : ""}>${a.submitted_at ? "Update my availability" : "Send my availability"}</button></div></div>`;
-  a.days.forEach((d, i) => { const sel = $("#av_s" + i); sel.onchange = () => { $("#av_t" + i).hidden = sel.value !== "times"; }; });
-  $$("[data-fill]").forEach(b => b.onclick = () => a.days.forEach((d, i) => { if (!d.past) { $("#av_s" + i).value = b.dataset.fill; $("#av_t" + i).hidden = true; } }));
+  $$("[data-fill]").forEach(b => b.onclick = () => a.days.forEach((d, i) => { if (!d.past) $("#av_s" + i).value = b.dataset.fill; }));
   $("#av_prev").onclick = () => { cache.availWeek = shift(-1); render(); };
   $("#av_next").onclick = () => { cache.availWeek = shift(1); render(); };
   $("#av_go").onclick = async () => {
-    const days = a.days.filter(d => !d.past).map(d => { const i = a.days.indexOf(d); return { date: d.date, slot: $("#av_s" + i).value, start: $("#av_a" + i).value, finish: $("#av_b" + i).value }; });
+    const days = a.days.filter(d => !d.past).map(d => { const i = a.days.indexOf(d); return { date: d.date, slot: $("#av_s" + i).value }; });
     let res;
     if (await act($("#av_go"), async () => { res = await api("/api/availability", { method: "PUT", body: { week_start: week, days } }); }, $("#av_err"))) { toast(res.late ? "Sent, thank you. It was after the deadline, so please send it by Tuesday next time." : "Thank you. RSS can now see when you're available."); render(); }
   };
@@ -964,7 +962,7 @@ async function payrollPreview(from, to) {
 async function availabilityTeam() {
   const t = await api("/api/availability/team" + (cache.teamWeek ? "?week=" + cache.teamWeek : ""));
   const shiftW = n => { const d = new Date(t.week_start + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 7 * n); return d.toISOString().slice(0, 10); };
-  const cell = a => !a ? `<span class="note">–</span>` : a.slot === "none" ? `<span style="color:var(--bad)">No</span>` : a.slot === "all" ? `<b style="color:var(--ok)">All day</b>` : a.slot === "am" ? "AM" : a.slot === "pm" ? "PM" : esc(a.label);
+  const cell = a => !a ? `<span class="note">–</span>` : a.slot === "none" ? `<span style="color:var(--bad)">No</span>` : a.slot === "all" ? `<b style="color:var(--ok)">Full day</b>` : a.slot === "am" ? "AM" : a.slot === "pm" ? "PM" : esc(a.label);
   const sent = t.staff.filter(u => u.ready && u.submitted_at).length, ready = t.staff.filter(u => u.ready).length;
   $("#app").innerHTML = `<div class="panel"><p class="eyebrow">Staff availability</p><h2>${weekLabel(t.week_start).replace("week beginning ", "W/c ")}</h2>
     <p class="note">${sent} of ${ready} staff ready to book have sent it. Due ${deadlineLabel(t.deadline_date)}. "–" means nothing given for that day. Staff not ready to book are shown faded.</p>

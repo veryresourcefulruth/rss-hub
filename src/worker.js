@@ -178,8 +178,10 @@ async function clockShift(env, s, action, by, note, actor) {
 // ---------- weekly availability ----------
 // Staff send next week's availability (Monday to Friday; RSS does not work weekends) by Tuesday 23:59 UK time of the week before.
 const AVAIL_DAYS = 5;
-export const AVAIL_SLOTS = { none: "Not available", all: "Available all day", am: "Mornings only", pm: "Afternoons only", times: "Between set times" };
-const AVAIL_WINDOWS = { all: ["00:00", "23:59"], am: ["07:00", "13:00"], pm: ["12:00", "19:00"] };
+// Staff pick one of these per day; they cannot type their own times.
+export const AVAIL_SLOTS = { all: "Full day (7:30am–6pm)", am: "AM (7:30am–2pm)", pm: "PM (1pm–6pm)", none: "Not available" };
+const AVAIL_WINDOWS = { all: ["07:30", "18:00"], am: ["07:30", "14:00"], pm: ["13:00", "18:00"] };
+// "times" was an old option: answers already saved with it still show, but it can no longer be chosen.
 // The week staff are being asked about, and its deadline.
 export function availabilityDue(today) {
   const week = addDays(mondayOf(today), 7), deadline = addDays(week, -6); // the Tuesday before
@@ -546,13 +548,8 @@ async function api(req, env, url) {
       if (date < today) continue; // days already gone can't be changed
       const d = days.find(x => x && x.date === date);
       if (!d || !d.slot) bad(`Choose an option for ${new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })}.`);
-      if (!AVAIL_SLOTS[d.slot]) bad("Unknown availability option.");
-      let start = null, finish = null;
-      if (d.slot === "times") {
-        start = String(d.start || ""); finish = String(d.finish || "");
-        if (toMin(start) == null || toMin(finish) == null || toMin(finish) <= toMin(start)) bad(`Check the times for ${date}: the finish must be after the start.`);
-      }
-      rows.push([me.email, date, d.slot, start, finish]);
+      if (!AVAIL_SLOTS[d.slot]) bad("Please choose Full day, AM, PM or Not available.");
+      rows.push([me.email, date, d.slot, null, null]);
     }
     if (!rows.length) bad("There are no days left to update in that week.");
     const now = nowIso(), late = availabilityLate(week, today) ? 1 : 0;

@@ -59,8 +59,8 @@ booked break) and sends it to the manager to approve. Staff can also record "Sta
 
 ## Weekly availability
 
-Staff tell RSS when they can work, day by day, under **My availability** (not available, all day, mornings, afternoons,
-or set times). Next week's availability (Monday to Friday; no weekends) is due by **Tuesday 23:59 UK time** the week before; anything
+Staff tell RSS when they can work, day by day, under **My availability** (Full day 7:30am–6pm, AM 7:30am–2pm, PM 1pm–6pm,
+or not available; they cannot type their own times). Next week's availability (Monday to Friday; no weekends) is due by **Tuesday 23:59 UK time** the week before; anything
 sent after that is marked late. Staff see a reminder on My shifts until they send it, and can update days that haven't
 passed, up to four weeks ahead. The office sees who has and hasn't sent it on **Today** and the full week grid under the **Availability** tab, and when
 filling a shift each ready candidate shows whether they said they're available, with available staff listed first.

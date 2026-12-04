@@ -1287,6 +1287,39 @@ async function api(req, env, url) {
     await audit(env, me.email, "user_email_change", to, { from, to });
     return json({ ok: true, email: to });
   }
+  // Remove a staff member from RSS in one step. Upcoming bookings go back to the nursery's request list.
+  // Anyone with shift history is archived (inactive, hidden, can't sign in or be booked) so payslips, invoices and audit stay intact.
+  // Anyone with no shift history is deleted completely, with their documents.
+  if ((m = /^\/api\/users\/([^/]+)\/remove$/.exec(p)) && (method === "GET" || method === "POST")) {
+    const email = decodeURIComponent(m[1]).toLowerCase();
+    const u = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first();
+    if (!u) return fail(404, "That person doesn't exist.");
+    if (email === me.email) bad("You can't remove yourself.");
+    if (u.role === "owner") bad("Owners can't be removed here.");
+    const { results: upcoming } = await env.DB.prepare("SELECT id,date FROM shifts WHERE worker_email=? AND status IN ('filled','pending') AND date>=? AND ts_status='none'").bind(email, today).all();
+    const ids = upcoming.map(r => r.id);
+    const hist = await env.DB.prepare(`SELECT COUNT(*) n FROM shifts WHERE worker_email=? AND status IN ('filled','pending')${ids.length ? ` AND id NOT IN (${ids.map(() => "?").join(",")})` : ""}`).bind(email, ...ids).first();
+    const plan = { name: u.name, upcoming: ids.length, history: hist.n, mode: hist.n ? "archive" : "delete" };
+    if (method === "GET") return json(plan);
+    const b = await body(), reason = clean(b.reason, 300) || null;
+    const stmts = ids.map(id => env.DB.prepare("UPDATE shifts SET status='requested', worker_email=NULL, filled_at=NULL, assigned_at=NULL, override_by=NULL, pay_rate=NULL, charge_rate=NULL WHERE id=?").bind(id));
+    if (plan.mode === "archive") stmts.push(env.DB.prepare("UPDATE users SET active=0 WHERE email=?").bind(email));
+    else stmts.push(
+      env.DB.prepare("DELETE FROM documents WHERE check_id IN (SELECT id FROM checks WHERE email=?)").bind(email),
+      env.DB.prepare("DELETE FROM checks WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM quals WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM photos WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM signatures WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM training_status WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM training_results WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM availability WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM availability_weeks WHERE email=?").bind(email),
+      env.DB.prepare("DELETE FROM users WHERE email=?").bind(email));
+    await env.DB.batch(stmts);
+    for (const id of ids) await audit(env, me.email, "shift_unassign", id, { worker: email, reason: "Staff removed from RSS" + (reason ? ": " + reason : "") });
+    await audit(env, me.email, plan.mode === "archive" ? "user_remove_archived" : "user_delete", email, { name: u.name, role: u.role, unassigned: ids.length, reason });
+    return json({ ok: true, ...plan });
+  }
   if ((m = /^\/api\/users\/([^/]+)$/.exec(p)) && method === "DELETE") {
     const email = decodeURIComponent(m[1]).toLowerCase();
     const u = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(email).first();

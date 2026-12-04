@@ -985,8 +985,27 @@ async function staffDrawer(email) {
   ${expiringHtml(u.expiring)}
   ${checkRows(u.checks, k => k === "terms" ? (u.checks.terms?.verified_by === "Signed in RSS Hub" ? `<button class="btn ghost sm" id="sd_terms">View signed copy</button>` : `<span class="note">They sign under My checks</span>`)
     : `<button class="btn ${u.checks[k]?.status === "pending" ? "" : "ghost"} sm" data-ck="${k}">${u.checks[k]?.status === "pending" ? "Check now" : "Open"}</button>`)}
-  ${qualRows(u.quals, true)}`, root => {
+  ${qualRows(u.quals, true)}
+  <div class="panel" style="margin-top:24px;border-color:var(--bad)"><h3 style="margin-top:0">${u.active ? "Remove from RSS" : "Removed from RSS"}</h3>
+    ${u.active ? `<p class="note">Takes ${esc(u.name)} off RSS: they can't sign in or be booked, and any upcoming shifts go back to the nurseries' cover requests.</p>
+    <div class="row"><button class="btn ghost sm" id="sd_rm" style="color:var(--bad);border-color:var(--bad)">Remove ${esc(u.name)}</button></div><div id="sd_rmbox"></div>`
+    : `<p class="note">${esc(u.name)} has been removed. Their records are kept for payslips, invoices and audit. To bring them back, use Edit details and tick Active.</p>`}</div>`, root => {
     root.querySelector("#sd_edit").onclick = () => userDrawer(u);
+    const rm = root.querySelector("#sd_rm");
+    if (rm) rm.onclick = async () => {
+      const box = root.querySelector("#sd_rmbox"), path = `/api/users/${encodeURIComponent(email)}/remove`;
+      let plan; try { plan = await api(path); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+      rm.hidden = true;
+      box.innerHTML = `<div class="callout outstanding" style="margin-top:8px"><b>Remove ${esc(plan.name)}?</b><ul class="blk">
+        <li>${plan.upcoming ? `${plan.upcoming} upcoming shift${plan.upcoming > 1 ? "s" : ""} will be unassigned and go back to cover requests.` : "No upcoming shifts to unassign."}</li>
+        <li>${plan.mode === "archive" ? `They have ${plan.history} past or worked shift${plan.history > 1 ? "s" : ""}, so their file is kept (hidden, under Inactive) for payslips, invoices and audit.` : "They have no shift history, so they and their documents will be deleted for good."}</li></ul>
+        <label class="fld" for="sd_rmr">Reason (optional)<input id="sd_rmr" maxlength="300" placeholder="e.g. Left RSS"></label>
+        <p class="err" id="sd_rmerr"></p><div class="row"><button class="btn sm" id="sd_rmgo" style="background:var(--bad)">Yes, remove</button><button class="link-btn" id="sd_rmno">Cancel</button></div></div>`;
+      box.querySelector("#sd_rmno").onclick = () => { box.innerHTML = ""; rm.hidden = false; };
+      const go = box.querySelector("#sd_rmgo");
+      go.onclick = async () => { let r; if (await act(go, async () => { r = await api(path, { method: "POST", body: { reason: box.querySelector("#sd_rmr").value } }); }, box.querySelector("#sd_rmerr"))) {
+        toast(r.mode === "archive" ? `${r.name} removed. Records kept under Inactive.` : `${r.name} deleted.`); closeDrawer(); render(); } };
+    };
     if (root.querySelector("#sd_terms")) root.querySelector("#sd_terms").onclick = () => openSignedRecord(email, () => staffDrawer(email));
     root.querySelector("#sd_prof").onclick = async () => { const a = await api(`/api/staff/${encodeURIComponent(email)}/profile`); setDrawer(`<button class="link-btn no-print" id="back">← Back to ${esc(u.name)}</button>` + agencyProfileHtml(a), r => r.querySelector("#back").onclick = () => staffDrawer(email)); };
     wirePhoto(root, email, () => { render(); staffDrawer(email); });

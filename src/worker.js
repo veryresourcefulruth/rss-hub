@@ -176,7 +176,8 @@ async function clockShift(env, s, action, by, note, actor) {
 }
 
 // ---------- weekly availability ----------
-// Staff send next week's availability (Monday to Sunday) by Tuesday 23:59 UK time of the week before.
+// Staff send next week's availability (Monday to Friday; RSS does not work weekends) by Tuesday 23:59 UK time of the week before.
+const AVAIL_DAYS = 5;
 export const AVAIL_SLOTS = { none: "Not available", all: "Available all day", am: "Mornings only", pm: "Afternoons only", times: "Between set times" };
 const AVAIL_WINDOWS = { all: ["00:00", "23:59"], am: ["07:00", "13:00"], pm: ["12:00", "19:00"] };
 // The week staff are being asked about, and its deadline.
@@ -524,8 +525,8 @@ async function api(req, env, url) {
     const who = isAdmin && url.searchParams.get("email") ? String(url.searchParams.get("email")).toLowerCase() : me.email;
     need(role === "staff" || isAdmin);
     const week = validDate(url.searchParams.get("week")) ? mondayOf(url.searchParams.get("week")) : mondayOf(today);
-    const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
-    const av = (await availabilityFor(env, [who], days[0], days[6]))[who];
+    const days = Array.from({ length: AVAIL_DAYS }, (_, i) => addDays(week, i));
+    const av = (await availabilityFor(env, [who], days[0], days[AVAIL_DAYS - 1]))[who];
     const sub = await env.DB.prepare("SELECT submitted_at, late FROM availability_weeks WHERE email=? AND week_start=?").bind(who, week).first();
     const due = availabilityDue(today);
     return json({ week_start: week, days: days.map(d => ({ date: d, past: d < today, ...(availOut(av[d]) || { slot: null }) })), submitted_at: sub?.submitted_at || null, late: !!sub?.late,
@@ -540,7 +541,7 @@ async function api(req, env, url) {
     if (week > addDays(mondayOf(today), 28)) bad("You can only give availability up to four weeks ahead.");
     const days = Array.isArray(b.days) ? b.days : [];
     const rows = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < AVAIL_DAYS; i++) {
       const date = addDays(week, i);
       if (date < today) continue; // days already gone can't be changed
       const d = days.find(x => x && x.date === date);
@@ -567,9 +568,9 @@ async function api(req, env, url) {
   if (p === "/api/availability/team" && method === "GET") {
     need(isAdmin);
     const week = validDate(url.searchParams.get("week")) ? mondayOf(url.searchParams.get("week")) : availabilityDue(today).week_start;
-    const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+    const days = Array.from({ length: AVAIL_DAYS }, (_, i) => addDays(week, i));
     const { results: staff } = await env.DB.prepare("SELECT * FROM users WHERE role='staff' AND active=1 ORDER BY name").all();
-    const av = await availabilityFor(env, staff.map(u => u.email), days[0], days[6]), subs = await submittedWeeks(env, week);
+    const av = await availabilityFor(env, staff.map(u => u.email), days[0], days[AVAIL_DAYS - 1]), subs = await submittedWeeks(env, week);
     const ch = await checksFor(env, staff.map(u => u.email)), tr = await trainingFor(env, staff);
     return json({ week_start: week, days, deadline_date: addDays(week, -6), staff: staff.map(u => ({ email: u.email, name: u.name, phone: u.phone,
       ready: !blockers(u, ch[u.email], tr[u.email], null).length, submitted_at: subs[u.email]?.submitted_at || null, late: !!subs[u.email]?.late,

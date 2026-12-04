@@ -15,11 +15,11 @@ for (const [e, n] of [[W1, "Amy Avail"], [W2, "Ben Busy"]]) await call(OWNER, "/
 [s, r] = await call(W1, "/api/me"); const due = r.availability_due;
 ok(due && due.submitted === false && new Date(due.week_start + "T12:00:00Z").getUTCDay() === 1, "staff told next week's availability is due", due);
 ok(due.deadline_date === addDays(due.week_start, -6) && new Date(due.deadline_date + "T12:00:00Z").getUTCDay() === 2, "deadline is the Tuesday before", due);
-const week = due.week_start, days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+const week = due.week_start, days = Array.from({ length: 5 }, (_, i) => addDays(week, i));
 
-[s, r] = await call(W1, "/api/availability?week=" + week); ok(s === 200 && r.days.length === 7 && r.is_due_week && !r.submitted_at, "staff reads an empty week", r);
+[s, r] = await call(W1, "/api/availability?week=" + week); ok(s === 200 && r.days.length === 5 && r.is_due_week && !r.submitted_at, "staff reads an empty week", r);
 [s, r] = await call(W1, "/api/availability", "PUT", { week_start: addDays(week, 1), days: [] }); ok(s === 400, "week must start on a Monday", r);
-[s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: days.slice(0, 6).map(d => ({ date: d, slot: "all" })) }); ok(s === 400 && /Choose an option/.test(r.error), "every day needs an answer", r);
+[s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: days.slice(0, 4).map(d => ({ date: d, slot: "all" })) }); ok(s === 400 && /Choose an option/.test(r.error), "every day needs an answer", r);
 [s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: days.map((d, i) => ({ date: d, slot: i === 0 ? "times" : "all", start: "14:00", finish: "09:00" })) }); ok(s === 400 && /finish must be after/.test(r.error), "set times must make sense", r);
 const amyDays = days.map((d, i) => i === 0 ? { date: d, slot: "am" } : i === 1 ? { date: d, slot: "times", start: "09:00", finish: "15:00" } : i === 2 ? { date: d, slot: "none" } : { date: d, slot: "all" });
 [s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: amyDays }); ok(s === 200, "staff sends availability", r);
@@ -49,7 +49,7 @@ f = await fit(sWed); ok(f[W1] === "no", "said not available", f);
 // Late submission flagged
 sql(`DELETE FROM availability_weeks WHERE email='${W2}'`);
 const thisMon = addDays(week, -7);
-[s, r] = await call(W2, "/api/availability", "PUT", { week_start: thisMon, days: Array.from({ length: 7 }, (_, i) => ({ date: addDays(thisMon, i), slot: "pm" })) });
+[s, r] = await call(W2, "/api/availability", "PUT", { week_start: thisMon, days: Array.from({ length: 5 }, (_, i) => ({ date: addDays(thisMon, i), slot: "pm" })) });
 ok(s === 200 && r.late === true, "sending this week's availability counts as late", r);
 
 // tidy up

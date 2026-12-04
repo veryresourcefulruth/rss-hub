@@ -446,7 +446,7 @@ async function availabilityStaff() {
     <p class="note">Tell RSS when you can work each day. ${a.is_due_week ? `Due by <b>${deadlineLabel(a.deadline_date)}</b>.` : ""} You can change it later if your plans change, as long as the day hasn't passed.</p>
     ${a.submitted_at ? `<p>${pill(["Sent", "ok"])} <span class="note">Last updated ${fullDateTime(a.submitted_at)}${a.late ? " (sent after the deadline)" : ""}</span></p>` : `<p>${pill([a.is_due_week && due.overdue ? "Overdue" : "Not sent yet", a.is_due_week && due.overdue ? "bad" : "warn"])}</p>`}
     <div class="row" style="margin:8px 0 16px"><button class="btn ghost sm" id="av_prev" ${canBack ? "" : "disabled"}>← Earlier week</button><button class="btn ghost sm" id="av_next" ${canFwd ? "" : "disabled"}>Later week →</button></div>
-    <div class="row" style="margin-bottom:12px"><span class="note">Quick fill:</span><button class="link-btn" data-fill="all">Available every day</button><button class="link-btn" data-fill="none">Not available all week</button></div>
+    <div class="row" style="margin-bottom:12px"><span class="note">Quick fill:</span><button class="link-btn" data-fill="all">Available every weekday</button><button class="link-btn" data-fill="none">Not available all week</button></div>
     <div class="cards">${a.days.map((d, i) => `<div class="check-row" style="align-items:center;flex-wrap:wrap;gap:8px"><div style="min-width:130px"><b>${dayName(d.date)}</b>${d.past ? `<div class="note">Day has passed</div>` : ""}</div>
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <select id="av_s${i}" aria-label="Availability for ${dayName(d.date)}" ${d.past ? "disabled" : ""}><option value="">Choose…</option>${opts.map(([k, l]) => `<option value="${k}" ${d.slot === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
@@ -970,7 +970,7 @@ async function availabilityTeam() {
     <p class="note">${sent} of ${ready} staff ready to book have sent it. Due ${deadlineLabel(t.deadline_date)}. "–" means nothing given for that day. Staff not ready to book are shown faded.</p>
     <div class="row" style="margin-bottom:10px"><button class="btn ghost sm" id="at_prev">← Earlier week</button><button class="btn ghost sm" id="at_next">Later week →</button></div>
     <div class="tbl"><table><thead><tr><th>Staff</th>${t.days.map(d => `<th>${dayName(d).split(" ").slice(0, 2).join(" ")}</th>`).join("")}<th>Sent</th></tr></thead><tbody>
-    ${t.staff.map(u => `<tr${u.ready ? "" : ` style="opacity:.55"`}><td><b>${esc(u.name)}</b>${!u.submitted_at && u.phone ? ` <a href="tel:${esc(u.phone)}">Call</a>` : ""}</td>${u.days.map(a => `<td class="n">${cell(a)}</td>`).join("")}<td>${u.submitted_at ? pill([u.late ? "Late" : "Sent", u.late ? "warn" : "ok"]) : pill(["Not sent", "bad"])}</td></tr>`).join("") || `<tr><td colspan="9" class="empty">No active staff.</td></tr>`}</tbody></table></div></div>`;
+    ${t.staff.map(u => `<tr${u.ready ? "" : ` style="opacity:.55"`}><td><b>${esc(u.name)}</b>${!u.submitted_at && u.phone ? ` <a href="tel:${esc(u.phone)}">Call</a>` : ""}</td>${u.days.map(a => `<td class="n">${cell(a)}</td>`).join("")}<td>${u.submitted_at ? pill([u.late ? "Late" : "Sent", u.late ? "warn" : "ok"]) : pill(["Not sent", "bad"])}</td></tr>`).join("") || `<tr><td colspan="${t.days.length + 2}" class="empty">No active staff.</td></tr>`}</tbody></table></div></div>`;
   $("#at_prev").onclick = () => { cache.teamWeek = shiftW(-1); render(); };
   $("#at_next").onclick = () => { cache.teamWeek = shiftW(1); render(); };
 }

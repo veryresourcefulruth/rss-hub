@@ -20,11 +20,11 @@ const week = due.week_start, days = Array.from({ length: 5 }, (_, i) => addDays(
 [s, r] = await call(W1, "/api/availability?week=" + week); ok(s === 200 && r.days.length === 5 && r.is_due_week && !r.submitted_at, "staff reads an empty week", r);
 [s, r] = await call(W1, "/api/availability", "PUT", { week_start: addDays(week, 1), days: [] }); ok(s === 400, "week must start on a Monday", r);
 [s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: days.slice(0, 4).map(d => ({ date: d, slot: "all" })) }); ok(s === 400 && /Choose an option/.test(r.error), "every day needs an answer", r);
-[s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: days.map((d, i) => ({ date: d, slot: i === 0 ? "times" : "all", start: "14:00", finish: "09:00" })) }); ok(s === 400 && /finish must be after/.test(r.error), "set times must make sense", r);
-const amyDays = days.map((d, i) => i === 0 ? { date: d, slot: "am" } : i === 1 ? { date: d, slot: "times", start: "09:00", finish: "15:00" } : i === 2 ? { date: d, slot: "none" } : { date: d, slot: "all" });
+[s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: days.map((d, i) => ({ date: d, slot: i === 0 ? "times" : "all", start: "06:00", finish: "10:30" })) }); ok(s === 400 && /Full day, AM, PM/.test(r.error), "staff can't type their own times", r);
+const amyDays = days.map((d, i) => i === 0 ? { date: d, slot: "am" } : i === 1 ? { date: d, slot: "all" } : i === 2 ? { date: d, slot: "none" } : { date: d, slot: "all" });
 [s, r] = await call(W1, "/api/availability", "PUT", { week_start: week, days: amyDays }); ok(s === 200, "staff sends availability", r);
 [s, r] = await call(W1, "/api/me"); ok(r.availability_due.submitted === true, "reminder clears once sent", r.availability_due);
-[s, r] = await call(W1, "/api/availability?week=" + week); ok(r.submitted_at && r.days[0].slot === "am" && r.days[1].start === "09:00" && r.days[2].slot === "none", "availability saved day by day", r.days);
+[s, r] = await call(W1, "/api/availability?week=" + week); ok(r.submitted_at && r.days[0].slot === "am" && r.days[1].slot === "all" && r.days[1].start === null && r.days[2].slot === "none", "availability saved day by day", r.days);
 [s, r] = await call(W2, "/api/availability?week=" + week); ok(r.days.every(d => d.slot === null), "one person can't see another's", r.days);
 [s, r] = await call(MGR, "/api/availability?week=" + week); ok(s === 403, "nursery managers can't see availability", s);
 [s, r] = await call(W1, "/api/availability", "PUT", { week_start: addDays(week, 35), days: [] }); ok(s === 400 && /four weeks/.test(r.error), "no more than four weeks ahead", r);
@@ -42,7 +42,7 @@ const sMon = await mk(days[0], "08:00", "12:30"), sMonLong = await mk(days[0], "
 const fit = async id => { const [, x] = await call(OWNER, "/api/shifts/" + id); return Object.fromEntries(x.candidates.map(c => [c.email, c.avail?.fit])); };
 let f = await fit(sMon); ok(f[W1] === "full" && f[W2] === "unknown", "morning shift fits 'mornings only'", f);
 f = await fit(sMonLong); ok(f[W1] === "part", "full-day shift only partly fits mornings", f);
-f = await fit(sTue); ok(f[W1] === "full", "set times cover the shift", f);
+f = await fit(sTue); ok(f[W1] === "full", "9am–3pm shift fits a full day (7:30am–6pm)", f);
 f = await fit(sWed); ok(f[W1] === "no", "said not available", f);
 [s, r] = await call(OWNER, "/api/shifts/" + sMon); ok(r.candidates[0].email === W1, "available staff listed first", r.candidates.map(c => c.email));
 
